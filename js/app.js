@@ -453,12 +453,12 @@ function renderEntregaDetalhe() {
                                 <td class="num"><input class="input-tabela" type="number" data-campo="quant_entregue" min="0" max="${planejado}" step="any" required value="${registro.quant_entregue}" data-planejado="${planejado}" data-por-lanche="${porLanche(item)}" data-unidade="${esc(embalagem(produto))}" oninput="this.dataset.editado = 1; atualizarSobra(this)"${bloqueio}></td>
                                 <td class="num sobra"></td>
                                 <td>${entregue ? "—" : `<label class="check-sobra"><input type="checkbox" data-sobra-volta checked${bloqueio}> Sim</label>`}</td>
-                                <td><input class="input-tabela input-texto" type="text" data-campo="observacoes" maxlength="350" placeholder="Opcional" value="${esc(registro.observacoes)}"${bloqueio}></td>
+                                <td><input class="input-tabela input-texto" type="text" data-campo="observacoes" maxlength="100" placeholder="Opcional" value="${esc(registro.observacoes)}"${bloqueio}></td>
                             </tr>`;
                     }).join("") : `<tr><td colspan="7" class="vazio-tabela">Nenhum produto vinculado a este lanche.</td></tr>`}</tbody>
                 </table>
             </div>
-            <label class="campo"><span>Observações</span><textarea name="observacoes" rows="2" maxlength="350" placeholder="Opcional"${bloqueio}>${esc(agendado.observacoes)}</textarea></label>
+            <label class="campo"><span>Observações</span><textarea name="observacoes" rows="2" maxlength="400" placeholder="Opcional"${bloqueio}>${esc(agendado.observacoes)}</textarea></label>
             <div class="detalhe-rodape">${rodape}</div>
         </form>`;
 
@@ -511,7 +511,7 @@ function renderCardapios() {
             <tr data-filtro="">
                 <td><strong>C${c.id}</strong></td>
                 <td><strong>${esc(c.nome)}</strong></td>
-                <td>${esc(c.descricao || "—")}</td>
+                <td><span class="texto-longo" title="${esc(c.descricao)}">${esc(c.descricao || "—")}</span></td>
                 <td class="num">${vinculados}</td>
                 <td class="acoes">${botoesLinha("cardapio", c.id)}</td>
             </tr>`;
@@ -688,7 +688,7 @@ function renderRecebimento() {
                 <div class="campos">
                     <label class="campo"><span>Data do recebimento</span><input type="date" data-campo="data_entregue" value="${hoje}" max="${hoje}" required></label>
                     <label class="campo"><span>Quantidade recebida</span><input type="number" data-campo="quant_recebida" min="0.001" max="${saldo}" step="any" value="${saldo}" required></label>
-                    <label class="campo campo-largo"><span>Observação</span><input type="text" data-campo="observacao" maxlength="350" placeholder="Opcional" value="${esc(e.observacao)}"></label>
+                    <label class="campo campo-largo"><span>Observação</span><textarea data-campo="observacao" rows="2" maxlength="4000" placeholder="Opcional">${esc(e.observacao)}</textarea></label>
                 </div>
                 <div class="recebimento-acoes">
                     <button class="btn btn-fantasma" data-finalizar="${e.id}">${icone("block")}Finalizar sem completar</button>
@@ -705,7 +705,7 @@ function renderRecebimento() {
         return `
             <tr>
                 <td>${formatarData(e.data_entregue)}</td>
-                <td><strong>${esc(nomeProduto(produto))}</strong><small>${esc(e.observacao)}</small></td>
+                <td><strong>${esc(nomeProduto(produto))}</strong><small class="texto-longo" title="${esc(e.observacao)}">${esc(e.observacao)}</small></td>
                 <td>${esc(empenho.sigla)}<small>${esc(fornecedorDoEmpenho(empenho).nome)}</small></td>
                 <td class="num">${num(e.quant_solicitada)} ${esc(embalagem(produto))}</td>
                 <td class="num">${num(e.quant_entregue)} ${esc(embalagem(produto))}</td>
@@ -1313,8 +1313,8 @@ function confirmarEntrega(form) {
         return;
     }
     const obsLanche = String(form.elements.observacoes.value || "").trim();
-    if (obsLanche.length > 350) {
-        mostrarToast("As observações do lanche não podem passar de 350 caracteres.", "erro");
+    if (obsLanche.length > 400) {
+        mostrarToast("As observações do lanche não podem passar de 400 caracteres.", "erro");
         return;
     }
     const registro = { ...agendado, situacao: "entregue", quant_entregue: qtdLanches, observacoes: obsLanche };
@@ -1325,8 +1325,8 @@ function confirmarEntrega(form) {
         if (!Number.isFinite(qtdItem) || qtdItem < 0 || qtdItem > 99999.999) {
             throw new banco.ErroBanco("A quantidade entregue do item deve estar entre 0 e 99.999,999.");
         }
-        if (obsItem.length > 350) {
-            throw new banco.ErroBanco("A observação do item não pode passar de 350 caracteres.");
+        if (obsItem.length > 100) {
+            throw new banco.ErroBanco("A observação do item não pode passar de 100 caracteres.");
         }
         // sobra que não volta ao estoque é registrada como perda
         const itemLanche = buscar(dados.item_lanche, Number(linha.dataset.itemLanche));

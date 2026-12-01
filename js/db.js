@@ -29,15 +29,15 @@ const banco = (() => {
     const esquema = {
         grandeza: {
             rotulo: "grandeza",
-            campos: { nome: texto() }
+            campos: { nome: texto({ maxlength: 50 }) }
         },
         multiplo: {
             rotulo: "múltiplo",
-            campos: { nome: texto(), sigla: texto(), valor: numero({ positivo: true, decimais: 6 }) } // micro = 0,000001
+            campos: { nome: texto({ maxlength: 50 }), sigla: texto({ maxlength: 10 }), valor: numero({ positivo: true, decimais: 6 }) } // micro = 0,000001
         },
         unidade_medida_basica: {
             rotulo: "unidade de medida básica",
-            campos: { nome: texto(), sigla: texto(), fk_grandeza: fk("grandeza") }
+            campos: { nome: texto({ maxlength: 50 }), sigla: texto({ maxlength: 10 }), fk_grandeza: fk("grandeza") }
         },
         unidade_medida: {
             rotulo: "unidade de medida",
@@ -50,7 +50,7 @@ const banco = (() => {
             rotulo: "alimento",
             campos: {
                 nome: texto({ maxlength: 50 }),
-                descricao: texto({ maxlength: 100 }),
+                descricao: texto({ maxlength: 400 }),
                 fk_unidade_medida: fk("unidade_medida"),
                 natureza: opcao(["comida", "bebida"]),
                 grupo: texto({ maxlength: 50 })
@@ -75,7 +75,7 @@ const banco = (() => {
             rotulo: "produto",
             campos: {
                 fk_alimento: fk("alimento"),
-                descricao: texto({ maxlength: 100 }),
+                descricao: texto({ maxlength: 400 }),
                 quant_unit_base: numero({ positivo: true, maximo: 99999.999 }),
                 // 0 = o produto não pode ser particionado; 1 = pode, mas a quantidade ainda não é conhecida
                 quant_subitens: numero({ inteiro: true, minimo: 0, maximo: 9999 }),
@@ -115,7 +115,7 @@ const banco = (() => {
         },
         cardapio: {
             rotulo: "cardápio",
-            campos: { nome: texto({ maxlength: 50 }), descricao: texto({ opcional: true, maxlength: 100 }) }
+            campos: { nome: texto({ maxlength: 50 }), descricao: texto({ opcional: true, maxlength: 4000 }) }
         },
         item_cardapio: {
             rotulo: "item de cardápio",
@@ -124,7 +124,7 @@ const banco = (() => {
                 fk_cardapio: fk("cardapio", { dono: true }),
                 fk_alimento: fk("alimento"),
                 quant: numero({ positivo: true, maximo: 99999.999 }),
-                observacoes: texto({ opcional: true, maxlength: 200 })
+                observacoes: texto({ opcional: true, maxlength: 400 })
             },
             antesDeExcluir: async (t, item) => {
                 for (const lanche of await t.buscar("lanche", "fk_cardapio", item.fk_cardapio)) {
@@ -139,9 +139,9 @@ const banco = (() => {
         lanche: {
             rotulo: "lanche",
             campos: {
-                nome: texto({ maxlength: 50 }),
+                nome: texto({ maxlength: 100 }),
                 fk_cardapio: fk("cardapio"),
-                descricao: texto({ opcional: true, maxlength: 100 }),
+                descricao: texto({ opcional: true, maxlength: 400 }),
                 // restrição 2: um lanche já entregue não muda; para alterá-lo cria-se um novo lanche
                 // e o anterior é finalizado como "sobra"
                 situacao: opcao(["ativo", "sobra"], { padrao: "ativo" })
@@ -211,7 +211,7 @@ const banco = (() => {
                 quantidade: numero({ positivo: true, inteiro: true, maximo: 9999 }),
                 quant_entregue: numero({ minimo: 0, inteiro: true, maximo: 9999, opcional: true }),
                 situacao: opcao(["agendado", "entregue"], { padrao: "agendado" }),
-                observacoes: texto({ opcional: true, maxlength: 350 })
+                observacoes: texto({ opcional: true, maxlength: 400 })
             },
             indices: ["data", ["fk_lanche", "situacao"]],
             antesDeSalvar: async (t, agendado, anterior) => {
@@ -237,7 +237,7 @@ const banco = (() => {
                 fk_lanche_agendado: fk("lanche_agendado", { dono: true }),
                 fk_item_lanche: fk("item_lanche"),
                 quant_entregue: numero({ minimo: 0, maximo: 99999.999 }),
-                observacoes: texto({ opcional: true, maxlength: 350 })
+                observacoes: texto({ opcional: true, maxlength: 100 })
             },
             antesDeSalvar: async (t, item) => {
                 const agendado = await t.obter("lanche_agendado", item.fk_lanche_agendado);
@@ -267,16 +267,16 @@ const banco = (() => {
         fornecedor: {
             rotulo: "fornecedor",
             campos: {
-                nome: texto({ maxlength: 150 }),
+                nome: texto({ maxlength: 200 }),
                 cnpj: texto({ unico: true, maxlength: 18, formatar: formatarCnpj, validar: valor => cnpjValido(valor) || "deve ser um CNPJ válido (confira os números e os dígitos verificadores)" }),
                 telefone: texto({ opcional: true, maxlength: 15, formatar: formatarTelefone, validar: valor => /^\([1-9]\d\) \d{4,5}-\d{4}$/.test(valor) || "deve ter DDD e 8 ou 9 dígitos, como (51) 3333-4444" }),
-                email: texto({ opcional: true, maxlength: 254, validar: valor => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(valor) || "deve ser um e-mail válido, como nome@empresa.com.br" })
+                email: texto({ opcional: true, maxlength: 250, validar: valor => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(valor) || "deve ser um e-mail válido, como nome@empresa.com.br" })
             }
         },
         empenho: {
             rotulo: "empenho",
             campos: {
-                sigla: texto({ unico: true, maxlength: 15, validar: valor => /^[0-9A-Za-z]+$/.test(valor) || "deve conter apenas letras e números, sem espaços ou símbolos" }),
+                sigla: texto({ unico: true, maxlength: 20, validar: valor => /^[0-9A-Za-z]+$/.test(valor) || "deve conter apenas letras e números, sem espaços ou símbolos" }),
                 fk_fornecedor: fk("fornecedor"),
                 data_inicial: data(),
                 data_final: data()
@@ -330,7 +330,7 @@ const banco = (() => {
                 data_entregue: data({ opcional: true }),
                 quant_solicitada: numero({ positivo: true, maximo: 99999.999 }),
                 quant_entregue: numero({ minimo: 0, maximo: 99999.999, padrao: 0 }),
-                observacao: texto({ opcional: true, maxlength: 350 }),
+                observacao: texto({ opcional: true, maxlength: 4000 }),
                 estado: opcao(["agendado", "entrega_total", "entrega_parcial", "finalizado"], { padrao: "agendado" }),
                 data: data({ opcional: true }) // data do registro no sistema, preenchida automaticamente
             },

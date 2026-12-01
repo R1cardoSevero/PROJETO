@@ -2392,3 +2392,15 @@ form:has([required]) > .modal-rodape::before {
     font-size: 13px;
     white-space: nowrap;
 }
+
+/* Textos longos (descrição do cardápio até 4000, observação da entrega até 4000) em tabelas:
+   mostra até 2 linhas; o texto completo fica no title. */
+.tabela .texto-longo {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    max-width: 48ch;
+    overflow-wrap: anywhere;
+}
