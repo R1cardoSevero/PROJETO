@@ -300,37 +300,6 @@ textarea {
     color: var(--azul-texto);
 }
 
-.usuario {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-left: 14px;
-    border-left: 1px solid var(--borda);
-}
-
-.avatar {
-    width: 36px;
-    height: 36px;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--azul-700);
-    background: var(--azul-100);
-}
-
-.usuario strong {
-    display: block;
-    font-size: 13px;
-    font-weight: 600;
-}
-
-.usuario small {
-    font-size: 12px;
-    color: var(--texto-3);
-}
-
 .conteudo {
     max-width: 1320px;
     margin: 0 auto;
@@ -2212,14 +2181,8 @@ button.lanche-chip:hover {
         grid-template-columns: 1fr;
     }
 
-    .data-hoje,
-    .usuario-info {
+    .data-hoje {
         display: none;
-    }
-
-    .usuario {
-        padding-left: 0;
-        border-left: none;
     }
 }
 
