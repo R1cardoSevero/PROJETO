@@ -1015,6 +1015,10 @@ textarea {
     margin-bottom: 4px;
 }
 
+.col-estoque small strong {
+    display: inline;
+}
+
 .celula-nome {
     display: flex;
     align-items: center;
@@ -2403,4 +2407,63 @@ form:has([required]) > .modal-rodape::before {
     overflow: hidden;
     max-width: 48ch;
     overflow-wrap: anywhere;
+}
+
+/* Entrega de lanches: lanche sem produtos ou sem estoque fica com tarja vermelha
+   (mesmas cores da linha bloqueada no agendamento) e com os campos desabilitados */
+.opcao-agendado.sem-produto {
+    border-left: 4px solid #dc2626;
+    background: #fef2f2;
+}
+
+.opcao-agendado.sem-produto.selecionado {
+    border-color: #dc2626;
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, .14);
+}
+
+.opcao-agendado.sem-produto small {
+    color: var(--vermelho-600);
+}
+
+.status-bloqueado {
+    color: var(--vermelho-600);
+}
+
+#entrega-detalhe.sem-produto {
+    border-left: 4px solid #dc2626;
+    background: #fef2f2;
+}
+
+/* Tabelas ordenáveis: clique no título da coluna para ordenar (de novo inverte a ordem) */
+.tabela th[data-ordenar] {
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.tabela th .ordenar {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 11px 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    color: inherit;
+    cursor: pointer;
+}
+
+.tabela th .ordenar:hover,
+.tabela th[aria-sort] .ordenar {
+    color: var(--texto);
+}
+
+.tabela th .ordenar .icone {
+    font-size: 16px;
+    opacity: .45;
+}
+
+.tabela th[aria-sort] .ordenar .icone {
+    opacity: 1;
 }

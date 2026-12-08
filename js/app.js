@@ -105,9 +105,30 @@ function unidadesCompativeis(unidadeId) {
     return dados.unidade_medida.filter(u => u.fk_unidade_medida_basica === base.fk_unidade_medida_basica);
 }
 
-function converterEntreUnidades(valor, unidadeOrigemId, unidadeDestinoId) {
-    if (!unidadeOrigemId || !unidadeDestinoId || unidadeOrigemId === unidadeDestinoId) return valor;
-    return precisao((valor * fatorUnidade(unidadeOrigemId)) / fatorUnidade(unidadeDestinoId));
+// Converte a quantidade digitada numa unidade compatível (ex.: g) para a unidade base do alimento
+// (ex.: Kg). O banco guarda até 3 casas decimais na unidade base, então a menor quantidade é
+// 0,001 da base: 1 g quando a base é Kg, 1 mL quando a base é L. Em vez de arredondar em silêncio
+// (0,5 g virava 1 g e 0,4 g virava 0), recusa valores que não cabem nessa precisão.
+function paraUnidadeBase(valor, unidadeOrigemId, unidadeBaseId) {
+    if (valor === null || !unidadeOrigemId || !unidadeBaseId || unidadeOrigemId === unidadeBaseId) return valor;
+    const exato = (valor * fatorUnidade(unidadeOrigemId)) / fatorUnidade(unidadeBaseId);
+    const convertido = precisao(exato);
+    if (Math.abs(convertido - exato) > 1e-9) {
+        const [origem, base] = [siglaUnidade(unidadeOrigemId), siglaUnidade(unidadeBaseId)];
+        const menor = num(precisao(0.001 * fatorUnidade(unidadeBaseId) / fatorUnidade(unidadeOrigemId)));
+        throw new banco.ErroBanco(`${num(valor)} ${origem} não pode ser registrado: a unidade base deste alimento é ${base}, guardada com até 3 casas decimais, então a quantidade em ${origem} deve ser múltipla de ${menor} ${origem} (0,001 ${base}).`);
+    }
+    return convertido;
+}
+
+// Ajusta mínimo, passo e máximo do campo de quantidade para a unidade escolhida, mantendo a mesma
+// precisão da unidade base (ex.: base Kg e unidade g => de 1 em 1 g).
+function ajustarPasso(input, unidadeId, unidadeBaseId) {
+    const fator = unidadeId && unidadeBaseId ? fatorUnidade(unidadeBaseId) / fatorUnidade(unidadeId) : 1;
+    const passo = Math.max(precisao(0.001 * fator), 0.001);
+    input.step = passo;
+    input.min = passo;
+    input.max = fator >= 1 ? precisao(99999.999 * fator) : Math.floor(99999.999 * fator * 1000 + 1e-6) / 1000;
 }
 
 function siglaUnidade(id) {
@@ -306,20 +327,22 @@ function verEntrega(id) {
     selecionarAgendado(id);
 }
 
+// Usado no agendamento e na entrega de lanches: lanche sem produtos vinculados ou com algum
+// produto sem estoque local fica com tarja vermelha (e, na entrega, com os campos bloqueados).
 function statusProdutosAgendamento(agendado) {
     const itens = itensLanche(agendado.fk_lanche);
     if (!itens.length) {
-        return { semProdutos: true, motivo: "Sem produtos cadastrados no lanche" };
+        return { semProdutos: true, motivo: "Sem produtos cadastrados no lanche", faltando: [] };
     }
-    const faltando = itens.some(item => {
-        const prod = buscar(dados.produto, item.fk_produto);
-        return !prod || prod.estoque_local <= 0;
-    });
-    if (faltando) {
-        return { semProdutos: true, motivo: "Sem produtos disponíveis em estoque" };
+    const faltando = itens.map(item => buscar(dados.produto, item.fk_produto))
+        .filter(prod => !prod || prod.estoque_local <= 0);
+    if (faltando.length) {
+        return { semProdutos: true, motivo: "Sem produtos disponíveis em estoque", faltando };
     }
-    return { semProdutos: false, motivo: "" };
+    return { semProdutos: false, motivo: "", faltando: [] };
 }
+
+const alertaAgendado = agendado => agendado.situacao === "entregue" ? { semProdutos: false } : statusProdutosAgendamento(agendado);
 
 function renderSemana() {
     const dias = [0, 1, 2, 3, 4].map(n => somarDias(semanaAtual, n));
@@ -388,18 +411,25 @@ function renderEntregaLista() {
     const doDia = dados.lanche_agendado.filter(a => a.data === el("entrega-data").value).sort(porTurno);
     if (!doDia.some(a => a.id === agendadoSelecionado)) agendadoSelecionado = doDia.length ? doDia[0].id : null;
 
-    el("entrega-lista").innerHTML = doDia.length ? doDia.map(a => `
-        <button class="opcao-agendado${a.id === agendadoSelecionado ? " selecionado" : ""}" onclick="selecionarAgendado(${a.id})">
+    el("entrega-lista").innerHTML = doDia.length ? doDia.map(a => {
+        const alerta = alertaAgendado(a);
+        const status = a.situacao === "entregue" ? `<span class="icone status-ok" role="img" aria-label="Entregue">task_alt</span>`
+            : alerta.semProdutos ? `<span class="icone status-bloqueado" role="img" aria-label="Bloqueado">block</span>`
+            : `<span class="icone status-pendente" role="img" aria-label="Pendente">schedule</span>`;
+        return `
+        <button class="opcao-agendado${a.id === agendadoSelecionado ? " selecionado" : ""}${alerta.semProdutos ? " sem-produto" : ""}" onclick="selecionarAgendado(${a.id})">
             ${turnoTag(a.turno)}
-            <span class="opcao-info"><strong>Lanche ${a.fk_lanche}</strong><small>${a.quantidade} previstos</small></span>
-            ${a.situacao === "entregue" ? `<span class="icone status-ok" role="img" aria-label="Entregue">task_alt</span>` : `<span class="icone status-pendente" role="img" aria-label="Pendente">schedule</span>`}
-        </button>`).join("") : vazio("event_busy", "Nenhum lanche agendado nesta data.");
+            <span class="opcao-info"><strong>Lanche ${a.fk_lanche}</strong><small>${a.quantidade} previstos${alerta.semProdutos ? ` · ${alerta.motivo}` : ""}</small></span>
+            ${status}
+        </button>`;
+    }).join("") : vazio("event_busy", "Nenhum lanche agendado nesta data.");
 
     renderEntregaDetalhe();
 }
 
 function renderEntregaDetalhe() {
     const agendado = buscar(dados.lanche_agendado, agendadoSelecionado);
+    el("entrega-detalhe").classList.remove("sem-produto");
     if (!agendado) {
         el("entrega-detalhe").innerHTML = vazio("lunch_dining", "Selecione um lanche agendado na lista ao lado para registrar a entrega.");
         return;
@@ -410,16 +440,19 @@ function renderEntregaDetalhe() {
     const entregue = agendado.situacao === "entregue";
     const futuro = !entregue && agendado.data > hoje;
     const itensDoLanche = itensLanche(lanche.id);
-    const semItens = !entregue && itensDoLanche.length === 0;
-    const bloqueio = entregue || futuro || semItens ? " disabled" : "";
+    const alerta = alertaAgendado(agendado);
+    const bloqueio = entregue || futuro || alerta.semProdutos ? " disabled" : "";
     const registros = doRegistro("item_lanche_agendado", "fk_lanche_agendado", agendado.id);
 
     let rodape = `<div class="aviso aviso-info">${icone("info")}Ao confirmar, os produtos entregues saem do estoque local. A sobra volta ao estoque local; se ela não puder ser reaproveitada, desmarque "volta ao estoque" e ela será registrada como perda.</div>
                   <button class="btn btn-primario">${icone("check")}Confirmar entrega da opção</button>`;
     if (entregue) rodape = `<div class="aviso aviso-bloqueio">${icone("lock")}Entrega já registrada para este lanche.</div>`;
+    else if (alerta.semProdutos) rodape = alerta.faltando.length
+        ? `<div class="aviso aviso-erro">${icone("warning")}<span>Sem estoque local de: ${alerta.faltando.map(p => `<strong>${esc(p ? nomeProduto(p) : "produto removido")}</strong>`).join(", ")}. Registre o recebimento do produto (ou ajuste o estoque local no cadastro do produto) antes de registrar a entrega.</span></div>`
+        : `<div class="aviso aviso-erro">${icone("warning")}Este lanche ainda não possui produtos vinculados. Edite o lanche para vincular os produtos antes de registrar a entrega.</div>`;
     else if (futuro) rodape = `<div class="aviso aviso-info">${icone("event")}Este lanche está agendado para data futura (${formatarData(agendado.data)}).</div>`;
-    else if (semItens) rodape = `<div class="aviso aviso-erro">${icone("warning")}Este lanche ainda não possui produtos vinculados. Edite o lanche para vincular os produtos antes de registrar a entrega.</div>`;
 
+    el("entrega-detalhe").classList.toggle("sem-produto", Boolean(alerta.semProdutos));
     el("entrega-detalhe").innerHTML = `
         <form id="form-entrega">
             <div class="detalhe-topo">
@@ -429,7 +462,7 @@ function renderEntregaDetalhe() {
                     <h3>Opção: Lanche ${lanche.id} · ${esc(descricaoLanche(lanche))}</h3>
                     <p>Cardápio ${cardapio.id}: ${esc(cardapio.nome)}</p>
                 </div>
-                ${entregue ? badge("Entregue", "verde") : badge("Agendado", "azul")}
+                ${entregue ? badge("Entregue", "verde") : alerta.semProdutos ? badge(alerta.motivo, "vermelho") : badge("Agendado", "azul")}
             </div>
             
             <div class="resumo-entrega" data-linha>
@@ -569,14 +602,16 @@ function renderProdutos() {
         const alimento = buscar(dados.alimento, p.fk_alimento);
         const bebida = alimento.natureza === "bebida";
         const subitens = p.quant_subitens === 0 ? " · não particionável" : p.quant_subitens > 1 ? ` (${p.quant_subitens} ${esc(p.nome_subitem || "subitens")})` : "";
+        // data-valor: chave usada para ordenar a coluna (ver ordenarTabela)
         return `
             <tr data-filtro="${alimento.natureza}">
-                <td><div class="celula-nome"><span class="avatar-item ${alimento.natureza}">${icone(bebida ? "local_drink" : "inventory_2")}</span><div><strong>${esc(alimento.nome)}</strong><small>${esc(p.descricao)} · cód. ${p.id}</small></div></div></td>
-                <td>${num(p.quant_unit_base)} ${siglaUnidade(alimento.fk_unidade_medida)}<small>por ${esc(embalagem(p))}${subitens}</small></td>
-                <td class="col-estoque">${barraEstoque(p)}<small>Local: <strong>${num(p.estoque_local)} ${esc(embalagem(p))}</strong> · Provisionado: <strong>${num(p.estoque_provisionado)} ${esc(embalagem(p))}</strong></small></td>
+                <td data-valor="${esc(alimento.nome)}"><div class="celula-nome"><span class="avatar-item ${alimento.natureza}">${icone(bebida ? "local_drink" : "restaurant")}</span><div><strong>${esc(alimento.nome)}</strong><small>${esc(maiuscula(alimento.natureza))}</small></div></div></td>
+                <td data-valor="${esc(p.descricao)}"><strong>${esc(p.descricao)}</strong><small>cód. ${p.id}</small></td>
+                <td data-valor="${p.quant_unit_base}">${num(p.quant_unit_base)} ${siglaUnidade(alimento.fk_unidade_medida)}<small>por ${esc(embalagem(p))}${subitens}</small></td>
+                <td class="col-estoque" data-valor="${p.estoque_local}">${barraEstoque(p)}<small>Local: <strong>${num(p.estoque_local)} ${esc(embalagem(p))}</strong></small><small>Provisionado: <strong>${num(p.estoque_provisionado)} ${esc(embalagem(p))}</strong></small></td>
                 <td class="acoes"><button class="btn-icone" data-novo="perda" data-produto="${p.id}" title="Registrar perda" aria-label="Registrar perda">${icone("remove_shopping_cart")}</button>${botoesLinha("produto", p.id)}</td>
             </tr>`;
-    }).join("") : linhaVazia(4, "inventory_2", "Nenhum produto cadastrado.");
+    }).join("") : linhaVazia(5, "inventory_2", "Nenhum produto cadastrado.");
 }
 
 function renderPerdas() {
@@ -728,6 +763,7 @@ function renderizarTudo() {
     renderEmpenhos();
     renderAgendaEmpenho();
     renderRecebimento();
+    document.querySelectorAll("table[data-ordem-coluna]").forEach(aplicarOrdenacao);
     document.querySelectorAll("[data-filtragem]").forEach(filtrar);
 }
 
@@ -838,10 +874,10 @@ function salvarSimples(form) {
     return banco.salvar(form.dataset.tabela, lerFormulario(form));
 }
 
-// Alimento: restrição 1, a unidade base fica bloqueada quando já existe produto do alimento
+// Alimento: restrição 1, a unidade base é escolhida no cadastro e fica bloqueada na edição
 function preencherAlimento(form, registro) {
     if (registro) preencherCampos(form, registro);
-    form.elements.fk_unidade_medida.disabled = Boolean(registro) && doRegistro("produto", "fk_alimento", registro.id).length > 0;
+    form.elements.fk_unidade_medida.disabled = Boolean(registro);
 }
 
 // Produto: múltiplos/submúltiplos na criação e bloqueio dos campos estruturais na edição.
@@ -870,7 +906,7 @@ function salvarProduto(form) {
     const alimento = buscar(dados.alimento, raw.fk_alimento);
     let quantBase = raw.quant_unit_base;
     if (alimento && raw.unidade_id && quantBase !== null) {
-        quantBase = converterEntreUnidades(quantBase, raw.unidade_id, alimento.fk_unidade_medida);
+        quantBase = paraUnidadeBase(quantBase, raw.unidade_id, alimento.fk_unidade_medida);
     }
     const { unidade_id, ...dadosProduto } = raw;
     return banco.salvar("produto", { ...dadosProduto, quant_unit_base: quantBase });
@@ -899,14 +935,14 @@ function salvarCardapio(form) {
     const { id, nome, descricao } = lerFormulario(form);
     const itens = lerLinhas(form);
     semRepetir(itens.map(item => item.fk_alimento), "Um alimento aparece mais de uma vez no cardápio.");
+    for (const item of itens) {
+        const alimento = buscar(dados.alimento, item.fk_alimento);
+        if (alimento && item.unidade_id) item.quant = paraUnidadeBase(item.quant, item.unidade_id, alimento.fk_unidade_medida);
+    }
     return banco.transacao(async t => {
         const cardapio = await t.salvar("cardapio", { id, nome, descricao });
         for (const item of itens) {
-            const alimento = buscar(dados.alimento, item.fk_alimento);
-            const quantBase = alimento && item.unidade_id
-                ? converterEntreUnidades(item.quant, item.unidade_id, alimento.fk_unidade_medida)
-                : item.quant;
-            await t.salvar("item_cardapio", { fk_cardapio: cardapio, fk_alimento: item.fk_alimento, quant: quantBase, observacoes: item.observacoes });
+            await t.salvar("item_cardapio", { fk_cardapio: cardapio, fk_alimento: item.fk_alimento, quant: item.quant, observacoes: item.observacoes });
         }
         for (const antigo of await t.buscar("item_cardapio", "fk_cardapio", cardapio))
             if (!itens.some(item => item.fk_alimento === antigo.fk_alimento)) await t.excluir("item_cardapio", [cardapio, antigo.fk_alimento]);
@@ -1020,7 +1056,7 @@ function salvarLanche(form) {
         let quant = item.quant_consumida;
         if (item.forma_consumo === "unidade_base" && item.unidade_id) {
             const alimento = buscar(dados.alimento, produto.fk_alimento);
-            quant = converterEntreUnidades(quant, item.unidade_id, alimento.fk_unidade_medida);
+            quant = paraUnidadeBase(quant, item.unidade_id, alimento.fk_unidade_medida);
         }
         if (item.forma_consumo === "subitens") {
             const conv = Number(item.conversao_subitens);
@@ -1140,18 +1176,43 @@ function salvarSolicitacao(form) {
     });
 }
 
+// Grandeza da unidade base do alimento ("massa", "volume", "quantidade"...)
+function grandezaAlimento(alimento) {
+    const unidade = buscar(dados.unidade_medida, alimento.fk_unidade_medida);
+    const basica = unidade && buscar(dados.unidade_medida_basica, unidade.fk_unidade_medida_basica);
+    return basica ? buscar(dados.grandeza, basica.fk_grandeza)?.nome : undefined;
+}
+
 function mostrarUnidade(select) {
+    const form = select.form;
     const selectUnidade = el("produto-unidade-select");
-    if (!select.value) {
+    const alimento = buscar(dados.alimento, Number(select.value));
+    const editando = Boolean(form.elements.id.value);
+    // Embalagens a granel só para a grandeza certa: quilo para massa (banana), litro para volume (suco).
+    // Na edição a embalagem está bloqueada e não é mexida.
+    if (!editando) {
+        const grandeza = alimento && grandezaAlimento(alimento);
+        const embalagemSelect = form.elements.embalagem;
+        embalagemSelect.querySelector("[value=kg]").disabled = Boolean(alimento) && grandeza !== "massa";
+        embalagemSelect.querySelector("[value=L]").disabled = Boolean(alimento) && grandeza !== "volume";
+        if (embalagemSelect.selectedOptions[0]?.disabled) embalagemSelect.value = "un";
+    }
+    if (!alimento) {
         selectUnidade.innerHTML = `<option value="">—</option>`;
         selectUnidade.disabled = true;
+        ajustarPasso(form.elements.quant_unit_base);
         return;
     }
-    const alimento = buscar(dados.alimento, Number(select.value));
     const compativeis = unidadesCompativeis(alimento.fk_unidade_medida);
     selectUnidade.innerHTML = opcoes(compativeis.map(u => [u.id, siglaUnidade(u.id)]));
     selectUnidade.value = alimento.fk_unidade_medida;
-    selectUnidade.disabled = Boolean(select.form.elements.id.value);
+    selectUnidade.disabled = editando;
+    passoProduto(form);
+}
+
+function passoProduto(form) {
+    const alimento = buscar(dados.alimento, Number(form.elements.fk_alimento.value));
+    ajustarPasso(form.elements.quant_unit_base, Number(form.elements.unidade_id.value), alimento?.fk_unidade_medida);
 }
 
 function mostrarUnidadeLinha(select) {
@@ -1160,6 +1221,7 @@ function mostrarUnidadeLinha(select) {
     if (!select.value) {
         selectUnidade.innerHTML = `<option value="">—</option>`;
         selectUnidade.disabled = true;
+        passoCardapio(linha);
         return;
     }
     const alimento = buscar(dados.alimento, Number(select.value));
@@ -1167,6 +1229,12 @@ function mostrarUnidadeLinha(select) {
     selectUnidade.innerHTML = opcoes(compativeis.map(u => [u.id, siglaUnidade(u.id)]));
     selectUnidade.value = alimento.fk_unidade_medida;
     selectUnidade.disabled = false;
+    passoCardapio(linha);
+}
+
+function passoCardapio(linha) {
+    const alimento = buscar(dados.alimento, Number(linha.querySelector("[data-campo=fk_alimento]").value));
+    ajustarPasso(linha.querySelector("[data-campo=quant]"), Number(linha.querySelector("[data-campo=unidade_id]").value), alimento?.fk_unidade_medida);
 }
 
 const mascaras = {
@@ -1242,7 +1310,9 @@ function ajustarReferencia(linha) {
         selectUnidade.value = compativeis.some(u => u.id === valorAtual) ? valorAtual : alimento.fk_unidade_medida;
         selectUnidade.hidden = false;
         textoUnidade.hidden = true;
+        ajustarPasso(linha.querySelector("[data-campo=quant_consumida]"), Number(selectUnidade.value), alimento.fk_unidade_medida);
     } else {
+        ajustarPasso(linha.querySelector("[data-campo=quant_consumida]"));
         selectUnidade.hidden = true;
         textoUnidade.hidden = false;
         // "Inteiro ou fração" conta embalagens: mostra o conteúdo de cada uma para não confundir com kg/L.
@@ -1319,17 +1389,39 @@ function confirmarEntrega(form) {
     }
     const registro = { ...agendado, situacao: "entregue", quant_entregue: qtdLanches, observacoes: obsLanche };
     const perdas = [];
-    const itens = [...form.querySelectorAll("[data-item-lanche]")].map(linha => {
+    // Os erros de validação dos itens são mostrados no aviso (antes iam só para o console,
+    // porque eram lançados fora do executar()).
+    let itens;
+    try {
+        itens = lerItensEntrega(form, agendado, perdas);
+    } catch (erro) {
+        mostrarToast(mensagemDeErro(erro), "erro");
+        return;
+    }
+    if (!confirm("Confirmar a entrega? Depois de registrada, ela não pode mais ser alterada.")) return;
+    return executar(() => banco.transacao(async t => {
+        await t.salvar("lanche_agendado", registro);
+        for (const item of itens) await t.salvar("item_lanche_agendado", item);
+        for (const perda of perdas) await t.salvar("perda", perda);
+    }), perdas.length
+        ? "Entrega registrada. Os produtos entregues saíram do estoque local e a sobra não reaproveitada foi registrada como perda."
+        : "Entrega registrada. Os produtos entregues saíram do estoque local e a sobra continua nele.");
+}
+
+// Lê e valida os itens do formulário de entrega; a sobra que não volta ao estoque entra em "perdas".
+function lerItensEntrega(form, agendado, perdas) {
+    return [...form.querySelectorAll("[data-item-lanche]")].map(linha => {
+        const itemLanche = buscar(dados.item_lanche, Number(linha.dataset.itemLanche));
+        const nome = nomeProduto(buscar(dados.produto, itemLanche.fk_produto));
         const qtdItem = precisao(Number(linha.querySelector("[data-campo=quant_entregue]").value));
         const obsItem = String(linha.querySelector("[data-campo=observacoes]").value || "").trim();
         if (!Number.isFinite(qtdItem) || qtdItem < 0 || qtdItem > 99999.999) {
-            throw new banco.ErroBanco("A quantidade entregue do item deve estar entre 0 e 99.999,999.");
+            throw new banco.ErroBanco(`"${nome}": a quantidade entregue deve estar entre 0 e 99.999,999.`);
         }
         if (obsItem.length > 100) {
-            throw new banco.ErroBanco("A observação do item não pode passar de 100 caracteres.");
+            throw new banco.ErroBanco(`"${nome}": a observação do item não pode passar de 100 caracteres.`);
         }
         // sobra que não volta ao estoque é registrada como perda
-        const itemLanche = buscar(dados.item_lanche, Number(linha.dataset.itemLanche));
         const sobra = precisao(Number(linha.querySelector("[data-campo=quant_entregue]").dataset.planejado) - qtdItem);
         if (sobra > 0 && !linha.querySelector("[data-sobra-volta]").checked) {
             perdas.push({
@@ -1346,14 +1438,6 @@ function confirmarEntrega(form) {
             observacoes: obsItem
         };
     });
-    if (!confirm("Confirmar a entrega? Depois de registrada, ela não pode mais ser alterada.")) return;
-    return executar(() => banco.transacao(async t => {
-        await t.salvar("lanche_agendado", registro);
-        for (const item of itens) await t.salvar("item_lanche_agendado", item);
-        for (const perda of perdas) await t.salvar("perda", perda);
-    }), perdas.length
-        ? "Entrega registrada. Os produtos entregues saíram do estoque local e a sobra não reaproveitada foi registrada como perda."
-        : "Entrega registrada. Os produtos entregues saíram do estoque local e a sobra continua nele.");
 }
 
 function registrarRecebimento(id, botao) {
@@ -1394,24 +1478,100 @@ function abrirBaseDados() {
     el("modal-base-dados").showModal();
 }
 
-async function exportarBanco() {
+function baixarArquivo(conteudo, tipo, nome) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
+    link.download = nome;
+    el("form-base-dados").append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+async function exportarComo(gerar, mensagem) {
     const form = el("form-base-dados");
     form.querySelector(".erro-formulario")?.remove();
     try {
-        const copia = await banco.exportar();
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob([JSON.stringify(copia, null, 2)], { type: "application/json" }));
-        link.download = `merenda-ifrs-backup-${dataLocal(new Date())}.json`;
-        form.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+        await gerar(await banco.exportar());
     } catch (erro) {
         mostrarErroNoFormulario(form, mensagemDeErro(erro));
         return;
     }
     el("modal-base-dados").close();
-    mostrarToast("Banco de dados exportado. Guarde o arquivo baixado.");
+    mostrarToast(mensagem);
+}
+
+const exportarBanco = () => exportarComo(
+    copia => baixarArquivo(JSON.stringify(copia, null, 2), "application/json", `merenda-ifrs-backup-${dataLocal(new Date())}.json`),
+    "Banco de dados exportado. Guarde o arquivo baixado.");
+
+// CSV no padrão do Excel/LibreOffice em português: separador ";", vírgula decimal e BOM UTF-8
+// (para os acentos aparecerem certos). É só para consulta: a cópia que volta ao sistema é o JSON.
+function valorCsv(valor) {
+    if (valor === null || valor === undefined) return "";
+    if (typeof valor === "number") return String(valor).replace(".", ",");
+    let texto = String(valor);
+    if (/^[=+\-@]/.test(texto)) texto = `'${texto}`; // evita que a planilha trate o texto como fórmula
+    return /[;"\r\n]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+}
+
+function tabelaCsv(nome, registros) {
+    const colunas = banco.colunas(nome);
+    const linhas = [colunas, ...registros.map(registro => colunas.map(coluna => registro[coluna]))];
+    return "﻿" + linhas.map(linha => linha.map(valorCsv).join(";")).join("\r\n") + "\r\n";
+}
+
+const exportarCsv = () => exportarComo(copia => {
+    const arquivos = Object.entries(copia.tabelas).map(([nome, registros]) => ({ nome: `${nome}.csv`, conteudo: tabelaCsv(nome, registros) }));
+    baixarArquivo(criarZip(arquivos), "application/zip", `merenda-ifrs-tabelas-csv-${dataLocal(new Date())}.zip`);
+}, "Tabelas exportadas em CSV (um arquivo por tabela, dentro do .zip baixado).");
+
+// ZIP sem compressão (método "stored"), suficiente para juntar os CSVs num único download.
+const tabelaCrc = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+});
+
+function crc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (const byte of bytes) crc = tabelaCrc[(crc ^ byte) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function criarZip(arquivos) {
+    const codificador = new TextEncoder();
+    const agora = new Date();
+    const hora = (agora.getHours() << 11) | (agora.getMinutes() << 5) | (agora.getSeconds() >> 1);
+    const dia = ((agora.getFullYear() - 1980) << 9) | ((agora.getMonth() + 1) << 5) | agora.getDate();
+    const partes = [], central = [];
+    let posicao = 0;
+    const cabecalho = (tamanho, escrever) => {
+        const bytes = new Uint8Array(tamanho);
+        escrever(new DataView(bytes.buffer));
+        return bytes;
+    };
+    for (const arquivo of arquivos) {
+        const nome = codificador.encode(arquivo.nome);
+        const dados = codificador.encode(arquivo.conteudo);
+        const crc = crc32(dados);
+        // campos comuns: versão 2.0, nomes em UTF-8 (bit 11), sem compressão, data/hora, CRC e tamanhos
+        const comum = (v, i) => {
+            v.setUint16(i, 20, true); v.setUint16(i + 2, 0x0800, true); v.setUint16(i + 4, 0, true);
+            v.setUint16(i + 6, hora, true); v.setUint16(i + 8, dia, true); v.setUint32(i + 10, crc, true);
+            v.setUint32(i + 14, dados.length, true); v.setUint32(i + 18, dados.length, true); v.setUint16(i + 22, nome.length, true);
+        };
+        partes.push(cabecalho(30, v => { v.setUint32(0, 0x04034B50, true); comum(v, 4); }), nome, dados);
+        central.push(cabecalho(46, v => { v.setUint32(0, 0x02014B50, true); v.setUint16(4, 20, true); comum(v, 6); v.setUint32(42, posicao, true); }), nome);
+        posicao += 30 + nome.length + dados.length;
+    }
+    const tamanhoCentral = central.reduce((total, parte) => total + parte.length, 0);
+    const fim = cabecalho(22, v => {
+        v.setUint32(0, 0x06054B50, true);
+        v.setUint16(8, arquivos.length, true); v.setUint16(10, arquivos.length, true);
+        v.setUint32(12, tamanhoCentral, true); v.setUint32(16, posicao, true);
+    });
+    return new Blob([...partes, ...central, fim]);
 }
 
 async function importarBanco(input) {
@@ -1446,6 +1606,38 @@ function filtrar(area) {
     });
 }
 
+// Tabelas com th[data-ordenar="texto|numero"]: clicar no título ordena pela coluna; clicar de
+// novo inverte. A ordem fica guardada na própria tabela e é reaplicada quando a lista é redesenhada.
+// A chave de cada célula é o data-valor dela (ou o texto, se não houver).
+function ordenarTabela(th) {
+    const tabela = th.closest("table");
+    const coluna = th.cellIndex;
+    const mesma = Number(tabela.dataset.ordemColuna) === coluna;
+    tabela.dataset.ordemColuna = coluna;
+    tabela.dataset.ordemDirecao = mesma && tabela.dataset.ordemDirecao === "asc" ? "desc" : "asc";
+    aplicarOrdenacao(tabela);
+}
+
+function aplicarOrdenacao(tabela) {
+    const coluna = Number(tabela.dataset.ordemColuna);
+    const direcao = tabela.dataset.ordemDirecao === "desc" ? -1 : 1;
+    const titulos = [...tabela.tHead.rows[0].cells];
+    titulos.forEach((th, i) => {
+        if (!th.dataset.ordenar) return;
+        if (i === coluna) th.setAttribute("aria-sort", direcao === 1 ? "ascending" : "descending");
+        else th.removeAttribute("aria-sort");
+        th.querySelector(".ordenar .icone").textContent = i !== coluna ? "unfold_more" : direcao === 1 ? "arrow_upward" : "arrow_downward";
+    });
+    const numerico = titulos[coluna].dataset.ordenar === "numero";
+    const chave = linha => linha.cells[coluna]?.dataset.valor ?? linha.cells[coluna]?.textContent.trim() ?? "";
+    const corpo = tabela.tBodies[0];
+    const linhas = [...corpo.rows].filter(linha => !linha.classList.contains("linha-vazia"));
+    linhas.sort((a, b) => direcao * (numerico
+        ? Number(chave(a)) - Number(chave(b))
+        : chave(a).localeCompare(chave(b), "pt-BR", { numeric: true, sensitivity: "base" })));
+    corpo.append(...linhas);
+}
+
 let temporizadorToast;
 
 function mostrarToast(texto, tipo = "ok") {
@@ -1478,6 +1670,9 @@ document.addEventListener("click", evento => {
 
     if (alvo.closest("[data-fechar]")) alvo.closest("dialog").close();
     if (alvo.matches("dialog")) alvo.close();
+
+    const ordenar = alvo.closest("th[data-ordenar]");
+    if (ordenar) ordenarTabela(ordenar);
 
     const chip = alvo.closest(".chips button");
     if (chip) {

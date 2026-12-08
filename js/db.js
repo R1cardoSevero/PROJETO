@@ -55,20 +55,11 @@ const banco = (() => {
                 natureza: opcao(["comida", "bebida"]),
                 grupo: texto({ maxlength: 50 })
             },
-            // Restrição 1: a unidade base não muda depois que existe produto do alimento. Sem
-            // produtos, a troca é permitida; as quantidades dos cardápios são convertidas quando a
-            // nova unidade é da mesma unidade básica (ex.: g -> Kg).
-            antesDeSalvar: async (t, alimento, anterior) => {
-                if (!anterior || anterior.fk_unidade_medida === alimento.fk_unidade_medida) return;
-                const produtos = (await t.buscar("produto", "fk_alimento", alimento.id)).length;
-                if (produtos)
-                    falhar(`Não é possível alterar a unidade de medida base: já existe(m) ${produtos} produto(s) deste alimento. Cadastre um novo alimento com a outra unidade.`);
-                const itens = await t.buscar("item_cardapio", "fk_alimento", alimento.id);
-                if (!itens.length) return;
-                const fator = await fatorConversao(t, anterior.fk_unidade_medida, alimento.fk_unidade_medida);
-                if (fator === null)
-                    falhar(`Não é possível alterar a unidade de medida base: o alimento é usado em ${itens.length} cardápio(s), com quantidades em ${await siglaDaUnidade(t, anterior.fk_unidade_medida)}, que não podem ser convertidas para ${await siglaDaUnidade(t, alimento.fk_unidade_medida)}.`);
-                for (const item of itens) await t.salvar("item_cardapio", { ...item, quant: arred(item.quant * fator) });
+            // Restrição 1 (mais rígida que a especificação): a unidade de medida base é definida no
+            // cadastro do alimento e não muda depois. Para usar outra unidade, cadastra-se outro alimento.
+            antesDeSalvar: (t, alimento, anterior) => {
+                if (anterior && anterior.fk_unidade_medida !== alimento.fk_unidade_medida)
+                    falhar("A unidade de medida base do alimento não pode ser alterada depois do cadastro. Cadastre um novo alimento com a outra unidade.");
             }
         },
         produto: {
@@ -433,15 +424,6 @@ const banco = (() => {
         const basica = await t.obter("unidade_medida_basica", unidade.fk_unidade_medida_basica);
         const multiplo = unidade.fk_multiplo ? await t.obter("multiplo", unidade.fk_multiplo) : null;
         return `${multiplo ? multiplo.sigla : ""}${basica ? basica.sigla : ""}`;
-    }
-
-    // Fator para converter uma quantidade da unidade "origem" para a "destino", ou null se as
-    // unidades não forem da mesma unidade básica (ex.: g -> Kg dá 0,001; g -> L dá null).
-    async function fatorConversao(t, origem, destino) {
-        const [uOrigem, uDestino] = [await t.obter("unidade_medida", origem), await t.obter("unidade_medida", destino)];
-        if (!uOrigem || !uDestino || uOrigem.fk_unidade_medida_basica !== uDestino.fk_unidade_medida_basica) return null;
-        const valor = async unidade => unidade.fk_multiplo ? (await t.obter("multiplo", unidade.fk_multiplo)).valor : 1;
-        return await valor(uOrigem) / await valor(uDestino);
     }
 
     async function exigirLancheEditavel(t, idLanche) {
@@ -854,6 +836,8 @@ const banco = (() => {
     return {
         ErroBanco,
         tabelas: Object.keys(esquema),
+        // colunas na ordem do esquema (id primeiro, nas tabelas que têm id); usado na exportação CSV
+        colunas: nome => [...(tabelaDe(nome).chave ? [] : ["id"]), ...Object.keys(tabelaDe(nome).campos)],
         consumoPorLanche,
         listar: nome => transacao(t => t.listar(nome), "readonly"),
         listarTudo: () => transacao(async t => {

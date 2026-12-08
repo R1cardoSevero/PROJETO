@@ -319,7 +319,7 @@
                     <div class="tabela-wrap tabela-embutida">
                         <table class="tabela">
                             <thead>
-                                <tr><th>Alimento/Produto</th><th>Quant. unitária base</th><th>Estoque Local / Provisionado</th><th></th></tr>
+                                <tr><th data-ordenar="texto"><button type="button" class="ordenar">Alimento<span class="icone" aria-hidden="true">unfold_more</span></button></th><th data-ordenar="texto"><button type="button" class="ordenar">Produto<span class="icone" aria-hidden="true">unfold_more</span></button></th><th data-ordenar="numero"><button type="button" class="ordenar">Quant. unitária base<span class="icone" aria-hidden="true">unfold_more</span></button></th><th data-ordenar="numero"><button type="button" class="ordenar">Estoque local / provisionado<span class="icone" aria-hidden="true">unfold_more</span></button></th><th></th></tr>
                             </thead>
                             <tbody id="tabela-produtos" data-itens></tbody>
                         </table>
@@ -498,7 +498,7 @@
                             <span>Quantidade</span>
                             <span class="input-sufixo">
                                 <input type="number" data-campo="quant" step="0.001" min="0.001" max="99999.999" placeholder="Ex.: 0,25" required>
-                                <select data-campo="unidade_id" style="width:auto; border:none; background:transparent; font-weight:600;" disabled></select>
+                                <select data-campo="unidade_id" style="width:auto; border:none; background:transparent; font-weight:600;" disabled onchange="passoCardapio(this.closest('.linha-item'))"></select>
                             </span>
                         </label>
                         <label class="campo"><span>Observações</span><input type="text" data-campo="observacoes" maxlength="400" placeholder="Opcional"></label>
@@ -540,7 +540,7 @@
                             <span class="input-sufixo">
                                 <input type="number" data-campo="quant_consumida" step="0.001" min="0.001" max="99999.999" placeholder="Ex.: 1">
                                 <em data-unidade>—</em>
-                                <select data-campo="unidade_id" style="width:auto; border:none; background:transparent; font-weight:600;" hidden></select>
+                                <select data-campo="unidade_id" style="width:auto; border:none; background:transparent; font-weight:600;" hidden onchange="ajustarReferencia(this.closest('.linha-item'))"></select>
                             </span>
                         </label>
                         <label class="campo"><span>Conversão (total de subitens)</span><input type="number" data-campo="conversao_subitens" step="1" min="1" max="9999" placeholder="Auto" disabled></label>
@@ -584,7 +584,7 @@
                         <span>Unidade de medida base</span>
                         <select name="fk_unidade_medida" data-opcoes="unidades" required></select>
                     </label>
-                    <div class="dica campo-largo"><span class="icone" aria-hidden="true">lock</span><p>Depois que existir algum produto deste alimento, a unidade de medida base não poderá ser alterada. Antes disso, se a unidade mudar, as quantidades dos cardápios são convertidas (ex.: g para Kg).</p></div>
+                    <div class="dica campo-largo"><span class="icone" aria-hidden="true">lock</span><p>A unidade de medida base é definida no cadastro e não pode ser alterada depois. Para usar outra unidade, cadastre um novo alimento.</p></div>
                 </div>
             </div>
             <footer class="modal-rodape">
@@ -606,14 +606,14 @@
                     <label class="campo"><span>Alimento</span><select name="fk_alimento" data-opcoes="alimentos" required onchange="mostrarUnidade(this)"></select></label>
                     <label class="campo">
                         <span>Embalagem</span>
-                        <select name="embalagem"><option value="un">Unidade (un)</option><option value="pct">Pacote (pct)</option><option value="cx">Caixa (cx)</option><option value="gf">Garrafa (gf)</option><option value="sc">Saco (sc)</option><option value="kg">Quilo (kg)</option></select>
+                        <select name="embalagem"><option value="un">Unidade (un)</option><option value="pct">Pacote (pct)</option><option value="cx">Caixa (cx)</option><option value="gf">Garrafa (gf)</option><option value="sc">Saco (sc)</option><option value="kg">Quilo (kg)</option><option value="L">Litro (L)</option></select>
                     </label>
                     <label class="campo campo-largo"><span>Descrição</span><input type="text" name="descricao" maxlength="400" placeholder="Ex.: Pacote 400g" required></label>
                     <label class="campo">
                         <span>Quantidade unitária base</span>
                         <span class="input-sufixo">
                             <input type="number" name="quant_unit_base" step="0.001" min="0.001" max="99999.999" placeholder="0,4" required>
-                            <select name="unidade_id" id="produto-unidade-select" style="width:auto; border:none; background:transparent; font-weight:600;" disabled><option value="">—</option></select>
+                            <select name="unidade_id" id="produto-unidade-select" style="width:auto; border:none; background:transparent; font-weight:600;" disabled onchange="passoProduto(this.form)"><option value="">—</option></select>
                         </span>
                     </label>
                     <label class="campo"><span>Quantidade de subitens</span><input type="number" name="quant_subitens" min="0" max="9999" step="1" placeholder="Ex.: 40" required></label>
@@ -750,6 +750,11 @@
                         <div class="base-opcao-icone"><span class="icone" aria-hidden="true">download</span></div>
                         <div><h4>Exportar banco de dados</h4><p>Baixa um arquivo com todos os cadastros, agendamentos, entregas e o estoque.</p></div>
                         <button type="button" class="btn btn-primario" onclick="comBotao(this, exportarBanco)"><span class="icone" aria-hidden="true">download</span>Exportar</button>
+                    </div>
+                    <div class="base-opcao">
+                        <div class="base-opcao-icone"><span class="icone" aria-hidden="true">table_view</span></div>
+                        <div><h4>Exportar tabelas em CSV</h4><p>Baixa um .zip com um arquivo CSV para cada tabela, para abrir no Excel ou LibreOffice. Serve para consulta; para levar os dados a outro aparelho, use a exportação acima.</p></div>
+                        <button type="button" class="btn btn-primario" onclick="comBotao(this, exportarCsv)"><span class="icone" aria-hidden="true">download</span>Exportar CSV</button>
                     </div>
                     <div class="base-opcao">
                         <div class="base-opcao-icone laranja"><span class="icone" aria-hidden="true">upload</span></div>
